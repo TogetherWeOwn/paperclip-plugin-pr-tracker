@@ -139,6 +139,28 @@ test('a new comment and an edited comment each produce one precise digest', () =
   assert.deepEqual(edited.changes.map((change) => change.kind), ['comment-edited'])
 })
 
+test('reordering comments is silent and an edit follows its comment ID across retries', () => {
+  const a = comment({ id: 'comment-a' })
+  const b = comment({ id: 'comment-b', bodyHash: HASH_B })
+  const ack = baselineAck({ comments: [a, b] })
+  const reordered = snapshot({ comments: [b, a] })
+  assert.equal(normalizeSnapshot(reordered).signature, ack.signature)
+  assert.equal(decide({ prev: ack, next: reordered }).action, 'silent')
+
+  const editedB = { ...b, bodyHash: 'cc'.repeat(16), updatedAtMs: T0 }
+  const first = decide({ prev: ack, next: snapshot({ comments: [editedB, a] }) })
+  assert.equal(first.action, 'digest')
+  assert.deepEqual(first.changes, [{ kind: 'comment-edited', detail: 'comment:comment-b' }])
+  assert.deepEqual(first.nextAck.snapshot.comments, [a, editedB])
+
+  const next = snapshot({ comments: [a, editedB] })
+  assert.deepEqual(decide({ prev: ack, next }), first)
+  const latched = decide({ prev: ack, next, cardMarkers: [writerMarkerForDigest(first)] })
+  assert.equal(latched.action, 'latched')
+  assert.equal(latched.swallowed, first.dedupeKey)
+  assert.equal(decide({ prev: latched.nextAck, next }).action, 'silent')
+})
+
 // --- idempotent retry: duplicate deliveries wake once ------------------------
 
 test('a duplicate retry yields the identical digest', () => {
