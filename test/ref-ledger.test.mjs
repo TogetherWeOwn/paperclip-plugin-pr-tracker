@@ -117,6 +117,31 @@ test("an equivalence-policy issue stays active after closure, with the closure r
   assert.equal(closed.lifecycle.stateReason, "not_planned");
 });
 
+test("an active issue appends a terminal transition on completion without mutating prior history", () => {
+  const open = decideLedger({
+    policy: "equivalent_fix_verified",
+    lifecycle: lifecycleOf(byNumber(11199)),
+    atMs: 1,
+  });
+  const original = structuredClone(open);
+  const completed = decideLedger({
+    policy: "equivalent_fix_verified",
+    prev: open,
+    lifecycle: issueLifecycle({ state: "closed", stateReason: "completed" }),
+    atMs: 2,
+  });
+
+  assert.equal(open.state, "active");
+  assert.equal(completed.state, "active");
+  assert.equal(completed.retiredBy, null);
+  assert.equal(completed.lifecycle.stateReason, "completed");
+  assert.deepEqual(completed.history, [
+    { atMs: 1, from: null, to: "active", terminal: "open", by: null },
+    { atMs: 2, from: "active", to: "active", terminal: "closed", by: null },
+  ]);
+  assert.deepEqual(open, original, "the prior ledger and its history remain unchanged");
+});
+
 test("issue lifecycle: untracked and baseline never wake; a closure produces one digest", () => {
   const open = decideLedger({ policy: "equivalent_fix_verified", lifecycle: issueLifecycle({ state: "open" }), atMs: 1 });
   const closed = decideLedger({
